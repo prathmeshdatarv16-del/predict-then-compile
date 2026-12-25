@@ -4,6 +4,10 @@ All notable changes to this project are documented in this file.
 
 ## [Unreleased]
 
+- Reject list or mapping values in `default`, rule `then`, `priority` entries and
+  `speech_act_gate.safe_acts` entries with field-specific validation errors in strict and
+  legacy mode, instead of tracebacks or an unintended `Proceed` default (#64).
+
 - Strict validation rejects `severity: []` because the rule can never match. Omit
   `severity` to match every level; `strict=False` retains legacy behavior (#58).
 

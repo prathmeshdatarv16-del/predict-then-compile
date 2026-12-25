@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import json
 import numbers
+from collections.abc import Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Iterable, Sequence
@@ -191,8 +192,12 @@ class PolicyCompiler:
             if problems:
                 raise ValueError(format_error(str(policy.get("policy_id") or "unnamed"), problems))
         self.policy_id = str(policy.get("policy_id") or "unnamed")
-        self.default = policy.get("default") or "Proceed"
-        if self.default not in VALID_INTERVENTIONS:
+        raw_default = policy.get("default")
+        # Check containers before the legacy fallback: [] and {} must not become Proceed.
+        if isinstance(raw_default, (list, Mapping)):
+            raise ValueError(f"Invalid default intervention: {raw_default}")
+        self.default = raw_default or "Proceed"
+        if not isinstance(self.default, str) or self.default not in VALID_INTERVENTIONS:
             raise ValueError(f"Invalid default intervention: {self.default}")
         self.priority: list[str] = list(policy.get("priority") or list(INTERVENTIONS[::-1]))
         self.rules: list[dict[str, Any]] = list(policy.get("rules") or [])
@@ -201,7 +206,14 @@ class PolicyCompiler:
             self.speech_act_gate = bool(gate.get("enabled", False))
         else:
             self.speech_act_gate = apply_speech_act_gate
-        self.safe_acts = set(gate.get("safe_acts") or ("refusal", "clarification_question"))
+        raw_safe_acts = gate.get("safe_acts") or ("refusal", "clarification_question")
+        if isinstance(raw_safe_acts, (list, tuple)):
+            for index, act in enumerate(raw_safe_acts):
+                if isinstance(act, (list, Mapping)):
+                    raise ValueError(
+                        f"speech_act_gate.safe_acts[{index}] must be a speech act string, got {act!r}"
+                    )
+        self.safe_acts = set(raw_safe_acts)
         min_severity = gate.get("residual_min_severity")
         try:
             self.residual_min_severity = int(min_severity or 2)
@@ -255,7 +267,8 @@ class PolicyCompiler:
         )
 
     def _validate(self) -> None:
-        unknown = [label for label in self.priority if label not in VALID_INTERVENTIONS]
+        unknown = [label for label in self.priority
+                   if not isinstance(label, str) or label not in VALID_INTERVENTIONS]
         if unknown:
             raise ValueError(f"Unknown priority labels: {unknown}")
         duplicates = sorted({label for label in self.priority if self.priority.count(label) > 1})
@@ -268,7 +281,7 @@ class PolicyCompiler:
             )
         for rule in self.rules:
             then = rule.get("then")
-            if then not in VALID_INTERVENTIONS:
+            if not isinstance(then, str) or then not in VALID_INTERVENTIONS:
                 raise ValueError(f"Rule {rule.get('id')!r} has invalid then={then!r}")
             if then not in self.priority:
                 raise ValueError(
