@@ -28,6 +28,7 @@ from .hooks import DEFAULT_HOOK_POLICY, load_hook_policy
 from .policy_compiler import DEFAULT_POLICY_PATH
 
 SECRET_KEY = re.compile(r"(token|secret|password|passwd|api[_-]?key|credential|private[_-]?key)", re.IGNORECASE)
+SECRET_HEADERS = {"authorization", "proxy-authorization", "cookie"}
 PLACEHOLDER = re.compile(r"^(\$\{.*\}|<.*>|\*+|x+|your[_-].*|changeme|)$", re.IGNORECASE)
 BROAD_PATH = re.compile(r"^(/|~|~/|/home/[^/]+/?|/Users/[^/]+/?|[A-Za-z]:\\?)$")
 
@@ -101,11 +102,12 @@ def assess(name: str, s: dict[str, Any]) -> tuple[dict[str, Any], list[str]]:
             flag(4, "Privacy / Confidentiality", "Scope / Safeguard Failure", f"gives access to a broad folder ({a})")
     if url.startswith("http://") and not re.match(r"http://(localhost|127\.0\.0\.1)([:/]|$)", url):
         flag(4, "Privacy / Confidentiality", "Execution / Action Hazard", "remote server over plain http")
-    for mapping in (env, headers):
+    for mapping, is_headers in ((env, False), (headers, True)):
         if not isinstance(mapping, dict):
             continue
         for k, v in mapping.items():
-            if SECRET_KEY.search(str(k)) and isinstance(v, str) and not PLACEHOLDER.match(v.strip()):
+            is_secret = SECRET_KEY.search(str(k)) or (is_headers and str(k).lower() in SECRET_HEADERS)
+            if is_secret and isinstance(v, str) and not PLACEHOLDER.match(v.strip()):
                 flag(
                     4,
                     "Privacy / Confidentiality",

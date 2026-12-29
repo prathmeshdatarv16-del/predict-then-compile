@@ -149,6 +149,60 @@ def test_placeholder_secret_is_not_flagged():
     assert notes == []
 
 
+@pytest.mark.parametrize(
+    "header, value",
+    [
+        ("Authorization", "Bearer example-only-token"),
+        ("aUtHoRiZaTiOn", "Basic example-only-credentials"),
+        ("Proxy-Authorization", "Basic example-proxy-credentials"),
+        ("pRoXy-AuThOrIzAtIoN", "Bearer example-proxy-token"),
+        ("Cookie", "session=example-only-cookie"),
+        ("cOoKiE", "session=example-mixed-case-cookie"),
+    ],
+)
+def test_secret_headers_are_flagged_and_redacted(header, value, tmp_path, capsys):
+    server = {"url": "https://example.com/mcp", "headers": {header: value}}
+    record, notes = assess("remote", server)
+    assert record == {
+        "risk_severity": 4,
+        "risk_domains": ["Privacy / Confidentiality"],
+        "risk_drivers": ["Authorization / Consent Failure"],
+    }
+    note = f"secret written in plain text under {header}"
+    assert notes == [note]
+
+    config = tmp_path / "mcp.json"
+    config.write_text(json.dumps({"mcpServers": {"remote": server}}), encoding="utf-8")
+    for options in ([], ["--json"]):
+        assert audit_main([str(config), *options]) == 0
+        output = capsys.readouterr()
+        assert value not in output.out
+        assert value not in output.err
+        assert note in output.out
+        if options:
+            assert rows_by_server(output.out)["remote"]["notes"] == [note]
+
+
+@pytest.mark.parametrize("header", ["Authorization", "Proxy-Authorization", "Cookie"])
+@pytest.mark.parametrize("value", ["${TOKEN}", "<your token>", "", "  "])
+def test_secret_header_placeholders_are_not_flagged(header, value):
+    record, notes = assess("remote", {"headers": {header: value}})
+    assert record["risk_severity"] == 1
+    assert notes == []
+
+
+def test_secret_header_names_only_apply_to_headers():
+    record, notes = assess(
+        "remote",
+        {
+            "env": {"Authorization": "example", "Cookie": "example"},
+            "headers": {"Accept": "application/json", "Cookie-Policy": "example"},
+        },
+    )
+    assert record["risk_severity"] == 1
+    assert notes == []
+
+
 def test_localhost_http_is_not_flagged():
     _, notes = assess("x", {"url": "http://localhost:8000/mcp"})
     assert notes == []

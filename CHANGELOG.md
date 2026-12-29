@@ -4,6 +4,8 @@ All notable changes to this project are documented in this file.
 
 ## [Unreleased]
 
+- `audit-mcp` now flags plain-text Authorization, Proxy-Authorization and Cookie headers
+  without printing their values (#102).
 - `audit-mcp` now checks both top-level `mcpServers` and per-project `projects.<path>.mcpServers` in `~/.claude.json`, keeping same-named servers from different projects separate with `name (project)` in text output and a `project` field in `--json` (#106).
 - Add `predict-then-compile --list-policies` to list bundled policy names without a risk record (#93).
 - Accept `--records -` to compile a JSON list of risk records from stdin (#90).
